@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mon organisation</title>
-<meta name="claude:search" content="Un planner personnel en français : programme du jour, de la semaine et du week-end, liste de courses, suivi d'habitudes et routine ménage. Il réunit aussi Pomodoro, matrice d'Eisenhower, règles 1-3-5 et 3/3/3 et des fiches pratiques. Style agenda papier blanc et rose.">
+<meta name="claude:search" content="Un planner personnel en français : programme du jour, de la semaine et du week-end, liste de courses, suivi d'habitudes et routine ménage. Il réunit aussi Pomodoro, matrice d'Eisenhower, règles 1-3-5 et 3/3/3, des rappels qui sonnent à une date et une heure, un minuteur, un chronomètre et des fiches pratiques. Style agenda papier blanc et rose.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&family=Quicksand:wght@400;500;700&display=swap">
 <style>
 :root{--bg:#fff;--fg:#1d1b1a;--mut:#857b77;--rose:#f4c2b5;--soft:#fdf1ee;--acc:#b85a45}
@@ -31,11 +31,14 @@ legend{margin:auto;padding:0 10px;font-weight:700;letter-spacing:.06em;text-tran
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-top:8px}.cal button{padding:4px 0;border-radius:6px}.cal .on{font-weight:700}
 details{border-bottom:1px solid var(--rose);padding:8px 0}summary{cursor:pointer;font-weight:700;font-size:17px}details h3{margin:10px 0 2px;font-size:15px;color:var(--acc)}details ul{margin:4px 0;padding-left:20px}
 #status{text-align:center;min-height:18px}
+#alarm:not([hidden]){display:flex;position:fixed;z-index:9;top:8px;left:8px;right:8px;gap:10px;align-items:center;justify-content:space-between;background:var(--acc);color:var(--bg);padding:12px 16px;border-radius:12px;font-size:17px;box-shadow:0 6px 20px #0005}
+#alarm button{border-color:var(--bg);background:var(--bg);color:var(--acc);font-weight:700}
 .tip{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:8px;border-radius:50%;border:1px solid var(--acc);color:var(--acc);font-size:12px;cursor:help;vertical-align:middle;outline:none}
 .tip:hover::after,.tip:focus::after{content:attr(data-tip);position:absolute;top:30px;left:8px;right:8px;background:var(--fg);color:var(--bg);padding:10px 12px;border-radius:8px;font-size:13px;font-weight:500;line-height:1.45;letter-spacing:0;text-transform:none;text-align:left;z-index:5;box-shadow:0 4px 14px #0003}
 </style>
 </head>
 <body>
+<div id="alarm" hidden role="alert"><span>⏰ <b id="alarmtxt"></b></span><button data-stop>Arrêter</button></div>
 <nav id="nav"></nav>
 <main><h1 id="title"></h1><div id="status" class="mut">Chargement de ton planner…</div><div id="view"></div></main>
 <script>
@@ -45,9 +48,10 @@ const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
 const monday=d=>add(d,-((d.getDay()+6)%7));
 const fmt=(d,o={day:'numeric',month:'long'})=>d.toLocaleDateString('fr-FR',o);
 const JOURS=['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'];
-const TABS={jour:'Jour',semaine:'Semaine',weekend:'Week-end',outils:'Outils',habitudes:'Habitudes',courses:'Courses',maison:'Maison',fiches:'Fiches'};
+const TABS={jour:'Jour',semaine:'Semaine',weekend:'Week-end',outils:'Outils',rappels:'Rappels',habitudes:'Habitudes',courses:'Courses',maison:'Maison',fiches:'Fiches'};
 let tab=TABS[location.hash.slice(1)]?location.hash.slice(1):'jour',cur=new Date(),month=new Date(),ready=false;
-const store={},dirty={},timers={},busy={};let col=null;
+const store={},dirty={},timers={},busy={};let col=null,mcp=null;
+window.claude?.use('mcp').then(m=>{mcp=m;if(m&&tab=='rappels'&&!document.activeElement.matches('input,textarea'))render()}).catch(()=>{});
 
 /* données : un document par page */
 const get=(doc,path)=>path.split('.').reduce((o,k)=>o?.[k],store[doc]);
@@ -103,6 +107,17 @@ outils(){const d='day-'+iso(new Date()),o='tools';return ['Mes outils',`<div cla
  'Une liste de ce que tu décides d’arrêter : les tâches qui ne servent à rien, celles que quelqu’un d’autre peut faire, les distractions qui te font perdre du temps. L’écrire t’aide à dire non et garde ton énergie pour l’essentiel.')}
  ${box('technique de Feynman',['Le concept que j’apprends','Je l’explique à un enfant de 12 ans, sans jargon','Là où je bloque','Ce que je retravaille'].map((l,i)=>`<div class="mut">${l}</div>${area(o,'fey.'+i)}`).join(''),
  'Pour vérifier que tu as vraiment compris quelque chose. Écris le sujet, puis explique-le avec des mots simples, comme à un enfant de 12 ans. Là où tu bloques ou utilises du jargon, il y a un trou : retourne apprendre cette partie, puis réexplique jusqu’à ce que ce soit clair.')}</div>`]},
+rappels(){const list=(store.rappels?.list||[]).map((r,i)=>({...r,i})).sort((a,b)=>a.done-b.done||(a.at<b.at?-1:1));
+ const n=new Date(Date.now()+5*60000);
+ return ['Rappels et minuteurs',`<div class="grid">
+ ${box('nouveau rappel',`<form data-form="rappel"><input id="rtext" placeholder="De quoi dois-je te rappeler ?"><input id="rdate" type="datetime-local" value="${loc(n).slice(0,16)}" aria-label="Date et heure">${mcp?'<label class="row" style="margin-top:8px"><input type="checkbox" id="rcal" checked><span>Ajouter aussi à mon Google Agenda, pour être alerté sur mon téléphone même application fermée</span></label>':''}<div class="bar"><button>Programmer</button></div></form><p class="mut" id="rmsg"></p>`,
+ 'Écris ce dont tu veux te souvenir, choisis le jour et l’heure, puis Programmer. À l’heure dite, l’application sonne et affiche un bandeau, à condition d’être ouverte (un onglet suffit). Pour être prévenu même application fermée, garde la case Google Agenda cochée : ton téléphone t’alertera comme pour un rendez-vous.')}
+ ${box('mes rappels',list.map(r=>`<div class="row" style="padding:4px 0"><span style="flex:1;${r.done?'color:var(--mut);text-decoration:line-through':''}"><b>${esc(fmtAt(r.at))}</b>${r.cal?' · dans Google Agenda':''}<br>${esc(r.t)}</span><button data-del="rappels|${r.i}" aria-label="Supprimer">×</button></div>`).join('')||'<p class="mut">Aucun rappel pour l’instant.</p>',
+ 'Tes rappels, du plus proche au plus lointain. Ceux qui ont déjà sonné sont barrés. Supprimer un rappel ici ne le retire pas de Google Agenda.')}
+ ${box('minuteur',`<div class="big" id="tmr">05:00</div><div class="row"><input id="tmin" type="number" min="0" max="999" value="${T.base/60|0}" aria-label="minutes"><span>min</span><input id="tsec" type="number" min="0" max="59" value="${T.base%60}" aria-label="secondes"><span>s</span></div><div class="bar">${[1,5,10,15,30,60].map(m=>`<button data-preset="${m}">${m} min</button>`).join('')}</div><div class="bar"><button data-tmr="go">Démarrer / Pause</button><button data-tmr="reset">Remettre à zéro</button></div>`,
+ 'Un compte à rebours. Choisis une durée (ou un bouton tout prêt), puis Démarrer. Quand il arrive à zéro, ça sonne jusqu’à ce que tu appuies sur Arrêter. Pratique pour la cuisine, une sieste, une pause ou une tâche chronométrée.')}
+ ${box('chronomètre',`<div class="big" id="chr">00:00.0</div><div class="bar"><button data-chr="go">Démarrer / Pause</button><button data-chr="tour">Tour</button><button data-chr="reset">Remettre à zéro</button></div><div id="laps" class="mut"></div>`,
+ 'Il compte le temps qui passe, à partir de zéro. Utile pour savoir combien de temps te prend vraiment une tâche, ou pour le sport. Tour note le temps du moment sans arrêter le chrono.')}</div>`]},
 habitudes(){const list=store.habits?.list||[],y=month.getFullYear(),mo=month.getMonth(),n=new Date(y,mo+1,0).getDate(),off=(new Date(y,mo,1).getDay()+6)%7;
  return ['Mes habitudes',`<div class="bar"><button data-month="-1">‹</button><b>${fmt(month,{month:'long',year:'numeric'})}</b><button data-month="1">›</button></div>
  <form class="row" data-form="habit"><input id="new" placeholder="Nouvelle habitude (ex. lire 1 page de plus)"><button>Ajouter</button></form><p class="mut">Coche chaque jour réussi et garde la chaîne. Règle d’or : ne jamais manquer 2 jours d’affilée.</p>
@@ -138,19 +153,49 @@ function render(){
  document.querySelectorAll('details').forEach((e,i)=>e.open=open[i]);
  if(!ready&&tab!='fiches')$('#view').querySelectorAll('input,textarea,button').forEach(e=>e.disabled=true);
  money();paint()}
+function loc(d){return iso(d)+'T'+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':00'}
+function fmtAt(a){const d=new Date(a);return isNaN(d)?a:d.toLocaleString('fr-FR',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}
 function money(){const e=$('#left');if(!e)return;const n=v=>parseFloat(String(v||'').replace(',','.'))||0,b=n(store.courses?.budget);e.textContent=b?'Reste : '+(b-n(store.courses.spent)).toFixed(2)+' €':''}
 
 /* minuteur */
-const P={n:0,pause:false,left:1500,end:0};
+const P={n:0,pause:false,left:1500,end:0},T={base:300,left:300,end:0},C={start:0,acc:0,laps:[]};
+const mmss=l=>String(l/60|0).padStart(2,'0')+':'+String(l%60).padStart(2,'0');
+const chrono=()=>C.acc+(C.start?Date.now()-C.start:0);
+const fmtC=ms=>{const s=ms/1000|0,h=s/3600|0;return (h?h+':':'')+String((s/60|0)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0')+'.'+(ms/100|0)%10};
+let alarmT=null;
+function ring(text){$('#alarm').hidden=false;$('#alarmtxt').textContent=text;clearInterval(alarmT);let n=0;beep();
+ alarmT=setInterval(()=>{beep();if(++n>=40)stopAlarm()},1500);try{navigator.vibrate?.([400,200,400])}catch(e){}document.title='⏰ '+text}
+function stopAlarm(){clearInterval(alarmT);alarmT=null;$('#alarm').hidden=true;document.title='Mon organisation'}
+addEventListener('pointerdown',()=>{try{ac??=new AudioContext();ac.resume()}catch(e){}},true);
 const dur=()=>P.pause?(P.n%4?300:900):1500;
 function nextPhase(){if(!P.pause)P.n++;P.pause=!P.pause;P.left=dur();P.end=0}
-function paint(){const e=$('#clock');if(!e)return;const l=P.end?Math.max(0,Math.ceil((P.end-Date.now())/1000)):P.left;
+function paint(){const t=$('#tmr');if(t)t.textContent=mmss(T.end?Math.max(0,Math.ceil((T.end-Date.now())/1000)):T.left);
+ const c=$('#chr');if(c)c.textContent=fmtC(chrono());const lp=$('#laps');if(lp&&lp.dataset.n!=C.laps.length){lp.dataset.n=C.laps.length;lp.textContent=C.laps.map((x,i)=>'Tour '+(i+1)+' : '+fmtC(x)).join(' · ')}
+ const e=$('#clock');if(!e)return;const l=P.end?Math.max(0,Math.ceil((P.end-Date.now())/1000)):P.left;
  e.textContent=String(l/60|0).padStart(2,'0')+':'+String(l%60).padStart(2,'0');$('#phase').textContent=(P.pause?'Pause':'Concentration')+' · cycles terminés : '+P.n}
-setInterval(()=>{if(P.end&&Date.now()>=P.end){nextPhase();beep()}paint()},500);
-let ac;function beep(){try{const o=ac.createOscillator();o.connect(ac.destination);o.start();o.stop(ac.currentTime+.6)}catch(e){}}
+setInterval(()=>{const now=Date.now();
+ if(P.end&&now>=P.end){nextPhase();ring(P.pause?'Pomodoro terminé : c’est la pause':'Pause finie : on reprend')}
+ if(T.end&&now>=T.end){T.end=0;T.left=0;ring('Minuteur terminé')}
+ const l=ready&&store.rappels?.list;if(l){let ch=0;l.forEach(r=>{if(!r.done&&now>=new Date(r.at).getTime()){r.done=true;ch=1;ring(r.t)}});
+  if(ch){save('rappels');if(tab=='rappels'&&!document.activeElement.matches('input,textarea'))render()}}
+ paint()},200);
+let ac;function beep(){try{const t=ac.currentTime;[880,660,880].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),s=t+i*.22;o.frequency.value=f;g.gain.setValueAtTime(.3,s);g.gain.exponentialRampToValueAtTime(.001,s+.2);o.connect(g).connect(ac.destination);o.start(s);o.stop(s+.21)})}catch(e){}}
 
-document.addEventListener('input',e=>{const x=e.target;if(!x.dataset.d)return;set(x.dataset.d,x.dataset.p,x.type=='checkbox'?x.checked:x.value);money()});
-document.addEventListener('submit',e=>{e.preventDefault();const v=$('#new').value.trim();if(!v||!ready)return;
+document.addEventListener('input',e=>{const x=e.target;
+ if((x.id=='tmin'||x.id=='tsec')&&!T.end){T.base=Math.max(0,(+$('#tmin').value||0)*60+Math.min(59,+$('#tsec').value||0));T.left=T.base;paint();return}
+ if(!x.dataset.d)return;set(x.dataset.d,x.dataset.p,x.type=='checkbox'?x.checked:x.value);money()});
+document.addEventListener('submit',e=>{e.preventDefault();
+ if(e.target.dataset.form=='rappel'){const t=$('#rtext').value.trim(),at=$('#rdate').value,cal=$('#rcal')?.checked;
+  if(!ready)return;if(!t||!at){$('#rmsg').textContent='Écris le rappel et choisis une date et une heure.';return}
+  if(new Date(at)<=new Date()){$('#rmsg').textContent='Cette date est déjà passée.';return}
+  const r={t,at:at.slice(0,16),done:false,cal:false};set('rappels','list',[...(store.rappels?.list||[]),r]);render();
+  const say=m=>{const x=$('#rmsg');if(x)x.textContent=m};say('Rappel programmé pour '+fmtAt(r.at)+'.');
+  if(cal&&mcp){say('Ajout à Google Agenda…');
+   mcp.callTool('Google Calendar','create_event',{summary:'⏰ '+t,startTime:r.at+':00',endTime:loc(new Date(new Date(r.at).getTime()+15*60000)),overrideReminders:[{method:'popup',minutes:0}],description:'Rappel créé depuis Mon organisation'})
+    .then(()=>{r.cal=true;save('rappels');render();say('Programmé, et ajouté à ton Google Agenda : ton téléphone t’alertera aussi.')})
+    .catch(err=>say('Rappel programmé ici, mais l’ajout à Google Agenda a échoué'+(err?.code?' ('+err.code+')':'')+'.'))}
+  return}
+ const v=$('#new').value.trim();if(!v||!ready)return;
  const h=e.target.dataset.form=='habit',d=h?'habits':'courses';set(d,'list',[...(store[d]?.list||[]),h?{name:v,days:{}}:{t:v}]);render()});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset;
  if(s.tab){tab=s.tab;history.replaceState(null,'','#'+tab);render();scrollTo(0,0)}
@@ -165,7 +210,11 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   store[d].list.splice(i,1);save(d);render()}
  else if('clear' in s){set('courses','list',(store.courses?.list||[]).filter(x=>!x.d));render()}
  else if(s.quick){const l=store.courses?.list||[];if(!l.some(x=>x.t==s.quick))set('courses','list',[...l,{t:s.quick}]);render()}
- else if(s.pomo){try{ac??=new AudioContext();ac.resume()}catch(e){}
+ else if('stop' in s)stopAlarm();
+ else if(s.preset){if(!T.end){T.base=T.left=s.preset*60;render()}}
+ else if(s.tmr){if(s.tmr=='go'){if(T.end){T.left=Math.max(0,Math.ceil((T.end-Date.now())/1000));T.end=0}else if(T.left>0)T.end=Date.now()+T.left*1000}else{T.end=0;T.left=T.base}paint()}
+ else if(s.chr){if(s.chr=='go'){if(C.start){C.acc+=Date.now()-C.start;C.start=0}else C.start=Date.now()}else if(s.chr=='tour'){if(chrono())C.laps.push(chrono())}else Object.assign(C,{start:0,acc:0,laps:[]});paint()}
+ else if(s.pomo){
   if(s.pomo=='go'){if(P.end){P.left=Math.max(0,Math.ceil((P.end-Date.now())/1000));P.end=0}else P.end=Date.now()+P.left*1000}
   else if(s.pomo=='next')nextPhase();else Object.assign(P,{n:0,pause:false,left:1500,end:0});paint()}
  else if('five' in s){let n=5;b.disabled=true;$('#five').textContent=n;const t=setInterval(()=>{const f=$('#five');if(!f)return clearInterval(t);f.textContent=--n||'Go !';if(!n){clearInterval(t);b.disabled=false}},1000)}
