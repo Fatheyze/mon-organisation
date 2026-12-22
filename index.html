@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mon organisation</title>
+<meta name="claude:search" content="Un planner personnel en français : programme du jour, de la semaine et du week-end, liste de courses, suivi d'habitudes et routine ménage. Il réunit aussi Pomodoro, matrice d'Eisenhower, règles 1-3-5 et 3/3/3 et des fiches pratiques. Style agenda papier blanc et rose.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&family=Quicksand:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#fff;--fg:#1d1b1a;--mut:#857b77;--rose:#f4c2b5;--soft:#fdf1ee;--acc:#b85a45}
+@media(prefers-color-scheme:dark){:root{--bg:#191615;--fg:#f4eeec;--mut:#a89d99;--rose:#6e463d;--soft:#271f1d;--acc:#f0a795}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:500 15px/1.45 Quicksand,system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:12px 14px 60px}
+h1{font:600 clamp(30px,7vw,48px)/1.2 'Dancing Script',cursive;margin:8px 0;border-bottom:2px solid var(--rose)}
+nav{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;gap:6px;overflow-x:auto;padding:8px 14px;justify-content:safe center}
+button,input,textarea{font:inherit;color:inherit;background:transparent}
+button{border:1px solid var(--rose);border-radius:20px;padding:6px 14px;cursor:pointer;white-space:nowrap}
+button.on,button:active{background:var(--rose)}
+input,textarea{border:0;border-bottom:1px solid var(--rose);width:100%;padding:4px;font-size:16px;min-width:0}
+textarea{border:1px solid var(--rose);border-radius:6px;resize:vertical;min-height:80px}
+input[type=checkbox]{width:19px;height:19px;flex:none;accent-color:var(--acc)}
+fieldset{position:relative;border:1.5px solid var(--rose);border-radius:8px;margin:0 0 14px;padding:6px 12px 12px;min-width:0}
+legend{margin:auto;padding:0 10px;font-weight:700;letter-spacing:.06em;text-transform:lowercase;font-size:18px}
+.row{display:flex;gap:8px;align-items:center}.row input:checked+input{text-decoration:line-through;color:var(--mut)}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));align-items:start}
+.grid fieldset{margin:0}
+.bar{display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0 16px;flex-wrap:wrap}
+.h{width:34px;color:var(--mut);flex:none;font-size:13px}
+.mut{color:var(--mut);font-size:13px}
+.big{font-size:54px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-top:8px}.cal button{padding:4px 0;border-radius:6px}.cal .on{font-weight:700}
+details{border-bottom:1px solid var(--rose);padding:8px 0}summary{cursor:pointer;font-weight:700;font-size:17px}details h3{margin:10px 0 2px;font-size:15px;color:var(--acc)}details ul{margin:4px 0;padding-left:20px}
+#status{text-align:center;min-height:18px}
+.tip{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:8px;border-radius:50%;border:1px solid var(--acc);color:var(--acc);font-size:12px;cursor:help;vertical-align:middle;outline:none}
+.tip:hover::after,.tip:focus::after{content:attr(data-tip);position:absolute;top:30px;left:8px;right:8px;background:var(--fg);color:var(--bg);padding:10px 12px;border-radius:8px;font-size:13px;font-weight:500;line-height:1.45;letter-spacing:0;text-transform:none;text-align:left;z-index:5;box-shadow:0 4px 14px #0003}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main><h1 id="title"></h1><div id="status" class="mut">Chargement de ton planner…</div><div id="view"></div></main>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const monday=d=>add(d,-((d.getDay()+6)%7));
+const fmt=(d,o={day:'numeric',month:'long'})=>d.toLocaleDateString('fr-FR',o);
+const JOURS=['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'];
+const TABS={jour:'Jour',semaine:'Semaine',weekend:'Week-end',outils:'Outils',habitudes:'Habitudes',courses:'Courses',maison:'Maison',fiches:'Fiches'};
+let tab=TABS[location.hash.slice(1)]?location.hash.slice(1):'jour',cur=new Date(),month=new Date(),ready=false;
+const store={},dirty={},timers={},busy={};let col=null;
+
+/* données : un document par page */
+const get=(doc,path)=>path.split('.').reduce((o,k)=>o?.[k],store[doc]);
+function set(doc,path,v){if(!ready)return;const k=path.split('.');let o=store[doc]??={};k.slice(0,-1).forEach(p=>o=o[p]??={});o[k.at(-1)]=v;save(doc)}
+function save(doc){dirty[doc]=1;clearTimeout(timers[doc]);timers[doc]=setTimeout(()=>flush(doc),600)}
+async function flush(doc){if(busy[doc])return;busy[doc]=1;delete dirty[doc];
+ try{if(col)await col.doc(doc).set(store[doc]);else localStorage.setItem('org',JSON.stringify(store));$('#status').textContent=col?'':'Enregistré sur cet appareil seulement'}
+ catch(e){$('#status').textContent='Échec de l’enregistrement, nouvel essai à la prochaine modification';dirty[doc]=1;busy[doc]=0;return}
+ busy[doc]=0;if(dirty[doc])flush(doc)}
+function start(){ready=true;$('#status').textContent=col?'':'Enregistré sur cet appareil seulement';render()}
+(async()=>{try{
+ const db=await window.claude?.use('db'),user=await window.claude?.use('user'),id=await user?.id();
+ if(db&&id){col=db.collection('data/users/'+id);
+  col.onSnapshot(s=>{if(!ready&&s.metadata?.fromCache&&!s.docs.length)return;
+   s.docs.forEach(d=>{if(!dirty[d.id]&&!busy[d.id])store[d.id]=JSON.parse(JSON.stringify(d.data()))});
+   if(!ready)start();else if(!document.activeElement.matches('input,textarea'))render()},
+   ()=>$('#status').textContent='Impossible de lire tes données. Recharge la page.');return}
+}catch(e){}
+ try{Object.assign(store,JSON.parse(localStorage.getItem('org')||'{}'))}catch(e){}start()})();
+
+/* briques */
+const box=(t,h,tip)=>`<fieldset><legend>${t}${tip?`<span class="tip" tabindex="0" role="note" aria-label="${esc(tip)}" data-tip="${esc(tip)}">?</span>`:''}</legend>${h}</fieldset>`;
+const inp=(d,p,ph='')=>`<input data-d="${d}" data-p="${p}" value="${esc(get(d,p))}" placeholder="${ph}" aria-label="${ph||p}">`;
+const chk=(d,p)=>`<input type="checkbox" data-d="${d}" data-p="${p}" ${get(d,p)?'checked':''} aria-label="fait">`;
+const area=(d,p,ph='')=>`<textarea data-d="${d}" data-p="${p}" placeholder="${ph}" aria-label="${ph||p}">${esc(get(d,p))}</textarea>`;
+const todo=(d,key,n)=>{const len=Math.max(n,...Object.keys(get(d,key)||{}).map(i=>+i+1));let h='';for(let i=0;i<len;i++)h+=`<div class="row">${chk(d,key+'.'+i+'.d')}${inp(d,key+'.'+i+'.t')}</div>`;return h+`<button data-more="${d}|${key}|${len}">+ ligne</button>`};
+const checks=(d,key,items)=>items.map((t,i)=>`<label class="row">${chk(d,key+'.'+i)}<span>${t}</span></label>`).join('');
+const hours=d=>Array.from({length:16},(_,i)=>`<div class="row"><span class="h">${i+7}h</span>${inp(d,'h.'+(i+7))}</div>`).join('');
+const nav=(label,step)=>`<div class="bar"><button data-move="${-step}" aria-label="Précédent">‹</button><b>${label}</b><button data-move="${step}" aria-label="Suivant">›</button><button data-today>Aujourd’hui</button></div>`;
+
+/* pages */
+const PAGES={
+jour(){const d='day-'+iso(cur);return ['Programme de la journée',nav(fmt(cur,{weekday:'long',day:'numeric',month:'long'}),1)+
+ `<div class="grid"><div>${box('top 5 priorités',todo(d,'top',5))}${box('pro',todo(d,'pro',6))}${box('perso',todo(d,'perso',6))}</div><div>${box('to-do list',todo(d,'todo',12))}${box('notes',area(d,'notes'))}</div>${box('emploi du temps',hours(d))}</div>`]},
+semaine(){const m=monday(cur),d='week-'+iso(m);return ['Programme de la semaine',nav('Semaine du '+fmt(m),7)+
+ `<div class="grid">${JOURS.map((j,i)=>box(j+' '+add(m,i).getDate(),area(d,'j'+i)+`<button data-day="${iso(add(m,i))}">Ouvrir la journée</button>`)).join('')}${box('notes',area(d,'notes'))}
+ ${box('avant que la semaine commence',checks(d,'avant',['Revoir mes engagements','Revoir mes tâches en attente','Choisir mes vraies priorités','Planifier des repas simples','Vérifier ce qui manque à la maison']))}
+ ${box('à répartir dans la semaine',checks(d,'repartir',['Lessive','Courses','Ménage','Messages en attente','Repas','Démarches importantes','Repos et temps pour moi']))}</div>`]},
+weekend(){const s=add(monday(cur),5),d='we-'+iso(s);return ['Programme du week-end',nav('Week-end du '+fmt(s),7)+
+ `<div class="grid"><div>${box('to-do list',todo(d,'todo',12))}${box('top 5 priorités',todo(d,'top',5))}${box('notes',area(d,'notes'))}</div>${box('samedi',hours('day-'+iso(s)))}${box('dimanche',hours('day-'+iso(add(s,1))))}</div>`]},
+outils(){const d='day-'+iso(new Date()),o='tools';return ['Mes outils',`<div class="grid">
+ ${box('pomodoro',`<div class="big" id="clock">25:00</div><div class="mut" id="phase" style="text-align:center"></div><div class="bar"><button data-pomo="go">Démarrer / Pause</button><button data-pomo="next">Passer</button><button data-pomo="reset">Remettre à zéro</button></div><div class="mut">25 min sur une seule tâche, téléphone loin. 5 min de pause, 15 à 30 min après 4 cycles.</div>`,
+ 'Pour rester concentré sans t’épuiser. Choisis une seule tâche, éloigne ton téléphone et appuie sur Démarrer : 25 minutes de travail, puis 5 minutes de pause (marcher, s’étirer, boire). Le minuteur enchaîne tout seul et sonne à chaque fin. Après 4 cycles, il te donne une pause longue de 15 minutes.')}
+ ${box('règle des 5 secondes',`<div class="big" id="five">5</div><div class="bar"><button data-five>Compter et agir</button></div><div class="mut">Règle des 2 minutes : si ça prend moins de 2 min, fais-le maintenant.</div>`,
+ 'Pour arrêter de repousser. Dès que tu penses à faire quelque chose d’utile (te lever, passer un appel difficile, aller au sport), compte 5-4-3-2-1 et bouge tout de suite, avant que ton cerveau trouve une excuse. Le bouton fait le compte à rebours avec toi.')}
+ ${box('matrice d’Eisenhower',[['a','Urgent + important : je le fais'],['b','Important, pas urgent : je planifie'],['c','Urgent, pas important : je délègue'],['e','Ni l’un ni l’autre : j’élimine']].map(([k,l])=>`<div class="mut">${l}</div>${area(o,'eis.'+k)}`).join(''),
+ 'Pour savoir par quoi commencer. Pour chaque tâche, pose-toi deux questions : est-ce urgent ? est-ce important ? Écris-la dans la bonne case : tu sais alors si tu la fais maintenant, si tu lui donnes un créneau plus tard, si quelqu’un d’autre peut s’en charger, ou si tu la supprimes.')}
+ ${box('1-3-5 du jour',`<div class="mut">La grande tâche (la grenouille, en premier)</div>${todo(d,'t1',1)}<div class="mut">3 moyennes</div>${todo(d,'t3',3)}<div class="mut">5 petites</div>${todo(d,'t5',5)}`,
+ 'Pour ne pas surcharger ta journée. Tu te limites à 1 grande tâche, 3 moyennes et 5 petites, pas plus. Commence par la grande, même si c’est la moins agréable : c’est « manger la grenouille ». Le reste paraît ensuite plus léger. Ces cases repartent à zéro chaque jour.')}
+ ${box('méthode 3/3/3 du jour',`<div class="mut">3 h sur un projet important</div>${todo(d,'p3',1)}<div class="mut">3 tâches courtes urgentes ou réunions</div>${todo(d,'c3',3)}<div class="mut">3 tâches d’entretien</div>${todo(d,'e3',3)}`,
+ 'Une autre façon de découper ta journée, à utiliser à la place du 1-3-5 si tu préfères. 3 heures sur ton projet le plus important, 3 tâches courtes ou urgentes (un appel, un mail, un rendez-vous), et 3 tâches d’entretien pour que la vie reste fluide (ménage, courses, papiers).')}
+ ${box('à ne pas faire',area(o,'non','Tâches inutiles, à déléguer, distractions…'),
+ 'Une liste de ce que tu décides d’arrêter : les tâches qui ne servent à rien, celles que quelqu’un d’autre peut faire, les distractions qui te font perdre du temps. L’écrire t’aide à dire non et garde ton énergie pour l’essentiel.')}
+ ${box('technique de Feynman',['Le concept que j’apprends','Je l’explique à un enfant de 12 ans, sans jargon','Là où je bloque','Ce que je retravaille'].map((l,i)=>`<div class="mut">${l}</div>${area(o,'fey.'+i)}`).join(''),
+ 'Pour vérifier que tu as vraiment compris quelque chose. Écris le sujet, puis explique-le avec des mots simples, comme à un enfant de 12 ans. Là où tu bloques ou utilises du jargon, il y a un trou : retourne apprendre cette partie, puis réexplique jusqu’à ce que ce soit clair.')}</div>`]},
+habitudes(){const list=store.habits?.list||[],y=month.getFullYear(),mo=month.getMonth(),n=new Date(y,mo+1,0).getDate(),off=(new Date(y,mo,1).getDay()+6)%7;
+ return ['Mes habitudes',`<div class="bar"><button data-month="-1">‹</button><b>${fmt(month,{month:'long',year:'numeric'})}</b><button data-month="1">›</button></div>
+ <form class="row" data-form="habit"><input id="new" placeholder="Nouvelle habitude (ex. lire 1 page de plus)"><button>Ajouter</button></form><p class="mut">Coche chaque jour réussi et garde la chaîne. Règle d’or : ne jamais manquer 2 jours d’affilée.</p>
+ <div class="grid">${list.map((h,i)=>{let k=new Date(),s=0;if(!h.days?.[iso(k)])k=add(k,-1);while(h.days?.[iso(k)]){s++;k=add(k,-1)}
+ let c=[...'LMMJVSD'].map(x=>`<span class="mut" style="text-align:center">${x}</span>`).join('')+'<span></span>'.repeat(off);
+ for(let j=1;j<=n;j++){const day=iso(new Date(y,mo,j));c+=`<button class="${h.days?.[day]?'on':''}" data-habit="${i}|${day}">${j}</button>`}
+ return box(esc(h.name),`<div>Série en cours : <b>${s} j</b></div><div class="cal">${c}</div><button data-del="habits|${i}">Supprimer</button>`)}).join('')}</div>`]},
+courses(){const list=store.courses?.list||[];return ['Mes courses',`<div class="grid">
+ ${box('ma liste',`<form class="row" data-form="item"><input id="new" placeholder="Ajouter un article"><button>Ajouter</button></form>${list.map((x,i)=>`<div class="row">${chk('courses','list.'+i+'.d')}<span style="flex:1">${esc(x.t)}</span><button data-del="courses|${i}" aria-label="Retirer">×</button></div>`).join('')||'<p class="mut">Liste vide. Touche un basique pour l’ajouter.</p>'}<button data-clear>Retirer les articles cochés</button>`)}
+ ${box('les basiques',['Riz','Pâtes','Haricots / lentilles','Œufs','Poulet','Pain','Flocons d’avoine','Légumes surgelés','Fruits de saison','Protéines surgelées','Yaourt','Fromage','Sauce tomate','Épices','Ail congelé'].map(x=>`<button data-quick="${x}">+ ${x}</button> `).join(''))}
+ ${box('budget',inp('courses','budget','Budget de la semaine (€)')+inp('courses','spent','Dépensé (€)')+`<p id="left"></p>`)}
+ ${box('avant et pendant',checks('courses','avant',['J’ai vérifié frigo et placards','J’ai prévu mes repas','Je n’ai pas faim','Je compare les prix au kilo','Une promo seule ne me fait pas acheter']))}</div>`]},
+maison(){const d='home-'+iso(monday(new Date()));return ['Ma maison',`<p class="mut">Les cases se remettent à zéro chaque lundi.</p><div class="grid">
+ ${box('cuisine',checks(d,'cui',['Essentiels rangés au même endroit','Évier propre','Repas en portions au congélateur','Frigo vérifié avant les courses']))}
+ ${box('linge',checks(d,'lin',['Trier par catégorie','Laver avant que ça s’accumule','Plier et ranger le jour même','Préparer des tenues simples']))}
+ ${box('nettoyage',checks(d,'net',['Produits accessibles','Petit nettoyage rapide','Chaque chose à sa place','Préparer demain']))}
+ ${box('documents',checks(d,'doc',['Factures classées','Reçus importants gardés','Numériser ce qui peut l’être']))}
+ ${box('à avoir en réserve',checks('tools','res',['Panier à linge','Produits ménagers de base','Chiffons en plus','Sacs-poubelle','Boîtes de rangement','Boîtes alimentaires','Essentiels en double','Repas prêts à congeler']))}</div>`]},
+fiches(){const F={
+'Faire les choses':[['Pomodoro','Lister ses tâches|25 min de travail, 5 min de pause|Après 4 cycles, 15 à 30 min : marcher, s’étirer, boire'],['Blocage de temps','9h-12h travail profond, 12h e-mails, 12h30 déjeuner, 13h sport, 14h pause, 14h30-16h réunions|Regrouper les activités similaires|Mettre les créneaux au calendrier, avec des pauses, et ajuster'],['Démarrer','Compter 5-4-3-2-1 puis bouger (se lever, appeler, commencer le sport)|Commencer par la tâche la plus difficile|Découper les grosses tâches|Une chose à la fois'],['Progresser','Règle du 1 % : un tout petit peu plus chaque jour et suivre ses progrès']],
+'Éviter l’épuisement':[['','Faire tout de suite ce qui prend moins de 2 min|Se limiter à 1-3-5 tâches|Déléguer et éliminer l’inutile|Prendre de vraies pauses']],
+'Arrêter de tout oublier':[['Sortir les tâches de sa tête','Noter immédiatement|Utiliser rappels et alarmes sans culpabiliser|Un agenda, un dossier « Documents », un seul endroit pour les infos importantes|Objets importants toujours à la même place'],['Ce qui nuit à la mémoire','Manque de sommeil, stress et anxiété|Distractions, multitâche, surcharge d’informations|Ne rien noter'],['À retenir','Le cerveau n’est pas fait pour tout retenir|Les systèmes marchent mieux que la motivation|Moins de décisions, moins de fatigue mentale']],
+'Organiser sa semaine':[['Erreurs à éviter','Croire qu’on fera 40 choses en un jour|Oublier les trajets et la fatigue|Tout reporter au même jour|Ne pas relire son planning'],['Bons réflexes','Noter la veille les tâches du lendemain|Regrouper par catégorie|Garder une liste « pas urgent »|Prévoir du temps pour soi']],
+'Courses sans se ruiner':[['','Liste et budget, et s’y tenir|Commencer par les aliments de base, simples et polyvalents|Réutiliser les ingrédients sur plusieurs repas|Éviter les rayons tentants quand on est fatigué'],['Ce qui coûte cher','Commander trop souvent|Gaspiller|Aller souvent au magasin|Produits tendance ou ingrédients jamais utilisés']],
+'5 repas de base':[['Riz','Apprendre le bon dosage|En cuire pour plusieurs repas, le mettre vite au frais|Base de nombreux plats'],['Pâtes','Une sauce simple, plus des légumes ou des protéines'],['Œufs','Omelette, brouillés, durs : le repas des soirs sans énergie'],['Poulet','Un assaisonnement de base|Préparer à l’avance ou congeler'],['Haricots','Cuire en grande quantité, assaisonner simplement, congeler en portions'],['Faciliter','Légumes et ail congelés, placard organisé, répéter les repas sans culpabilité']],
+'Maison sans stress':[['','Nettoyer en cuisinant|Cuisiner à l’avance et congeler|Un peu chaque jour|Une place pour chaque chose|Faire tourner le linge avant d’être à court']]};
+ return ['Mes fiches',Object.entries(F).map(([t,s])=>`<details><summary>${t}</summary>${s.map(([h,l])=>(h?`<h3>${h}</h3>`:'')+`<ul>${l.split('|').map(x=>`<li>${x}</li>`).join('')}</ul>`).join('')}</details>`).join('')]}
+};
+function render(){
+ $('#nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" class="${k==tab?'on':''}">${v}</button>`).join('');
+ const open=[...document.querySelectorAll('details')].map(e=>e.open);
+ const [t,h]=PAGES[tab]();$('#title').textContent=t;$('#view').innerHTML=h;
+ document.querySelectorAll('details').forEach((e,i)=>e.open=open[i]);
+ if(!ready&&tab!='fiches')$('#view').querySelectorAll('input,textarea,button').forEach(e=>e.disabled=true);
+ money();paint()}
+function money(){const e=$('#left');if(!e)return;const n=v=>parseFloat(String(v||'').replace(',','.'))||0,b=n(store.courses?.budget);e.textContent=b?'Reste : '+(b-n(store.courses.spent)).toFixed(2)+' €':''}
+
+/* minuteur */
+const P={n:0,pause:false,left:1500,end:0};
+const dur=()=>P.pause?(P.n%4?300:900):1500;
+function nextPhase(){if(!P.pause)P.n++;P.pause=!P.pause;P.left=dur();P.end=0}
+function paint(){const e=$('#clock');if(!e)return;const l=P.end?Math.max(0,Math.ceil((P.end-Date.now())/1000)):P.left;
+ e.textContent=String(l/60|0).padStart(2,'0')+':'+String(l%60).padStart(2,'0');$('#phase').textContent=(P.pause?'Pause':'Concentration')+' · cycles terminés : '+P.n}
+setInterval(()=>{if(P.end&&Date.now()>=P.end){nextPhase();beep()}paint()},500);
+let ac;function beep(){try{const o=ac.createOscillator();o.connect(ac.destination);o.start();o.stop(ac.currentTime+.6)}catch(e){}}
+
+document.addEventListener('input',e=>{const x=e.target;if(!x.dataset.d)return;set(x.dataset.d,x.dataset.p,x.type=='checkbox'?x.checked:x.value);money()});
+document.addEventListener('submit',e=>{e.preventDefault();const v=$('#new').value.trim();if(!v||!ready)return;
+ const h=e.target.dataset.form=='habit',d=h?'habits':'courses';set(d,'list',[...(store[d]?.list||[]),h?{name:v,days:{}}:{t:v}]);render()});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset;
+ if(s.tab){tab=s.tab;history.replaceState(null,'','#'+tab);render();scrollTo(0,0)}
+ else if(s.move){cur=add(cur,+s.move);render()}
+ else if('today' in s){cur=new Date();render()}
+ else if(s.day){cur=new Date(s.day+'T12:00');tab='jour';render();scrollTo(0,0)}
+ else if(s.month){month=new Date(month.getFullYear(),month.getMonth()+ +s.month,1);render()}
+ else if(s.more){const [d,k,n]=s.more.split('|');set(d,k+'.'+n,{t:''});render()}
+ else if(s.habit){const [i,day]=s.habit.split('|'),h=store.habits.list[i];(h.days??={})[day]=!h.days[day];save('habits');render()}
+ else if(s.del){const [d,i]=s.del.split('|');
+  if(d=='habits'&&!s.sure){s.sure=1;b.textContent='Confirmer la suppression';return}
+  store[d].list.splice(i,1);save(d);render()}
+ else if('clear' in s){set('courses','list',(store.courses?.list||[]).filter(x=>!x.d));render()}
+ else if(s.quick){const l=store.courses?.list||[];if(!l.some(x=>x.t==s.quick))set('courses','list',[...l,{t:s.quick}]);render()}
+ else if(s.pomo){try{ac??=new AudioContext();ac.resume()}catch(e){}
+  if(s.pomo=='go'){if(P.end){P.left=Math.max(0,Math.ceil((P.end-Date.now())/1000));P.end=0}else P.end=Date.now()+P.left*1000}
+  else if(s.pomo=='next')nextPhase();else Object.assign(P,{n:0,pause:false,left:1500,end:0});paint()}
+ else if('five' in s){let n=5;b.disabled=true;$('#five').textContent=n;const t=setInterval(()=>{const f=$('#five');if(!f)return clearInterval(t);f.textContent=--n||'Go !';if(!n){clearInterval(t);b.disabled=false}},1000)}
+});
+render();
+</script>
+</body>
+</html>
